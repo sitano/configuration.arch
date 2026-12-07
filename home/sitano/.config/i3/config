@@ -39,7 +39,7 @@ set $main DP-2
 set $mod Mod4
 
 # Lockscreen
-bindsym $mod+l exec i3lock -d -t -c 000000
+bindsym --release $mod+l exec --no-startup-id i3lock -d -t -c 000000
 
 # Audio volume controls
 bindsym $mod+KP_Add exec amixer -q set Master 5%+
@@ -92,7 +92,7 @@ bindsym $mod+Shift+q kill
 
 # start dmenu (a program launcher)
 # bindsym $mod+s exec dmenu_run
-bindsym $mod+s exec --no-startup-id rofi -show run -theme ~/.config/rofi/squared-nord.rasi
+bindsym $mod+t exec --no-startup-id rofi -show run -theme ~/.config/rofi/squared-nord.rasi
 bindsym $mod+c exec --no-startup-id "rofi -show calc -modi calc -no-show-match -no-sort -theme ~/.config/rofi/squared-nord.rasi > /dev/null"
 
 # There also is the (new) i3-dmenu-desktop which only displays applications
@@ -131,7 +131,7 @@ bindsym $mod+h split h
 bindsym $mod+v split v
 
 # enter fullscreen mode for the focused container
-bindsym $mod+t fullscreen toggle
+bindsym $mod+s fullscreen toggle
 
 # change container layout (stacked, tabbed, toggle split)
 bindsym $mod+r layout stacking
@@ -217,7 +217,7 @@ bar {
   status_command i3status
   position top
 
-  font pango:JetBrains Mono 11
+  font pango:JetBrainsMono Nerd Font 11
 
   colors {
     background #1e1e2e
