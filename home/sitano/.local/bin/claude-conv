@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Pretty-print a Claude Code session transcript (~/.claude/projects/**/<session>.jsonl).
+
+  claude-conv FILE.jsonl            conversation text only
+  claude-conv --tools FILE.jsonl    plus tool calls and results
+  claude-conv --all FILE.jsonl      plus thinking, meta/system-reminder messages, system events
+Colors are on when stdout is a terminal; --colors forces them, --no-colors disables them.
+Output goes through `less -R` when stdout is a terminal (--no-pager to disable).
+"""
+import argparse
+import json
+import os
+import subprocess
+import sys
+
+COLORS = {
+    "user": "\033[1;32m", "assistant": "\033[1;36m", "tool": "\033[33m", "result": "\033[2m",
+    "thinking": "\033[2;35m", "meta": "\033[2;34m", "summary": "\033[1;35m", "reset": "\033[0m",
+}
+
+
+def text_of(content):
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(text_of(b.get("text", b.get("content", ""))) if isinstance(b, dict) else str(b) for b in content)
+    return json.dumps(content, ensure_ascii=False)
+
+
+def clip(s, limit):
+    s = s.rstrip()
+    if limit and len(s) > limit:
+        return s[:limit] + f"\n… [{len(s) - limit} more chars]"
+    return s
+
+
+def indent(s, prefix="    "):
+    return "\n".join(prefix + line for line in s.splitlines())
+
+
+def render(path, args, out):
+    c = COLORS if args.colors else dict.fromkeys(COLORS, "")
+    R = c["reset"]
+
+    def header(kind, color, ts):
+        ts = f" {ts[:19].replace('T', ' ')}" if ts else ""
+        out.write(f"\n{color}━━ {kind}{ts}{R}\n")
+
+    with open(path, encoding="utf-8") as f:
+        for n, line in enumerate(f, 1):
+            try:
+                ev = json.loads(line)
+            except json.JSONDecodeError:
+                print(f"{path}:{n}: bad json, skipped", file=sys.stderr)
+                continue
+            typ, ts = ev.get("type"), ev.get("timestamp", "")
+
+            if typ == "system":
+                if args.all and ev.get("content"):
+                    out.write(f"{c['meta']}[system/{ev.get('subtype', '')}] {ev['content']}{R}\n")
+                continue
+            if typ not in ("user", "assistant"):
+                continue
+
+            content = (ev.get("message") or {}).get("content", "")
+            if ev.get("isCompactSummary"):
+                header("COMPACT SUMMARY", c["summary"], ts)
+                out.write(text_of(content).strip() + "\n")
+                continue
+            if ev.get("isMeta") and not args.all:
+                continue
+            meta = c["meta"] if ev.get("isMeta") else ""
+            blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content
+
+            parts = []
+            for b in blocks:
+                bt = b.get("type")
+                if bt == "text" and b.get("text", "").strip():
+                    parts.append(f"{meta}{b['text'].strip()}{R if meta else ''}")
+                elif bt == "thinking" and args.all and b.get("thinking", "").strip():
+                    parts.append(f"{c['thinking']}{indent(b['thinking'].strip(), '  ┊ ')}{R}")
+                elif bt == "tool_use" and args.tools:
+                    inp = b.get("input", {})
+                    desc = inp.get("description") if isinstance(inp, dict) else None
+                    body = inp.get("command") if isinstance(inp, dict) and "command" in inp else \
+                        json.dumps(inp, ensure_ascii=False, indent=2)
+                    title = f"▶ {b.get('name')}" + (f" — {desc}" if desc else "")
+                    parts.append(f"{c['tool']}{title}\n{indent(clip(body, args.limit))}{R}")
+                elif bt == "tool_result" and args.tools:
+                    mark = "✗" if b.get("is_error") else "◀"
+                    parts.append(f"{c['result']}{mark} result\n{indent(clip(text_of(b.get('content', '')), args.limit))}{R}")
+            if not parts:
+                continue
+            # user events that only carry tool results are not human turns
+            only_results = all(b.get("type") == "tool_result" for b in blocks)
+            if typ == "user" and not only_results:
+                header("USER", c["user"], ts)
+            elif typ == "assistant" and any(b.get("type") == "text" for b in blocks):
+                header("CLAUDE", c["assistant"], ts)
+            out.write("\n".join(parts) + "\n")
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("file")
+    p.add_argument("--tools", action="store_true", help="show tool calls and results")
+    p.add_argument("--all", action="store_true", help="show everything (implies --tools)")
+    p.add_argument("--colors", action=argparse.BooleanOptionalAction, default=None)
+    p.add_argument("--pager", action=argparse.BooleanOptionalAction, default=None)
+    p.add_argument("--limit", type=int, default=2000, help="max chars per tool call/result, 0 = unlimited")
+    args = p.parse_args()
+    args.tools = args.tools or args.all
+    tty = sys.stdout.isatty()
+    args.colors = tty if args.colors is None else args.colors
+    if args.pager if args.pager is not None else tty:
+        pager = subprocess.Popen(os.environ.get("PAGER", "less -R").split(),
+                                 stdin=subprocess.PIPE, text=True, encoding="utf-8")
+        try:
+            render(args.file, args, pager.stdin)
+            pager.stdin.close()
+        except BrokenPipeError:
+            pass
+        pager.wait()
+    else:
+        try:
+            render(args.file, args, sys.stdout)
+            sys.stdout.flush()
+        except BrokenPipeError:  # e.g. | head: silence the flush at exit
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+
+
+if __name__ == "__main__":
+    main()

@@ -4,10 +4,10 @@
 
 [github]
     user = sitano
-    token = xxx
+#   token = xxx
 
-[url "git@gitlab.xxx.com:"]
-    insteadOf = https://gitlab.xxx.com/
+# [url "git@gitlab.xxx.com:"]
+#   insteadOf = https://gitlab.xxx.com/
 
 [url "git@github.com:"]
     insteadOf = https://github.com/
@@ -24,6 +24,10 @@
     whitespace = cr-at-eol
     editor = vim
     pager = less -x4
+    excludesFile = ~/.gitignore_global
+
+[merge]
+    tool=nvimdiff
 
 [help]
     autocorrect = 1
